@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Soni-schedule-a</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          paper: '#fbf9f8',
+          lead: '#4a4a4a',
+          gold: '#c9971f',
+          sky: '#5b9bd5',
+          coral: '#f2a48f',
+          sage: '#8fbf9f',
+          amber: '#eab766',
+          lavender: '#b6a2d6',
+        },
+        fontFamily: {
+          hand: ['Caveat', 'cursive'],
+          sans: ['Plus Jakarta Sans', 'sans-serif'],
+        }
+      }
+    }
+  }
+</script>
+<script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  body { background: #fbf9f8; }
+  .wobble-card {
+    border-radius: 22px 8px 20px 10px;
+    box-shadow: 2px 3px 0 rgba(74,74,74,0.08);
+  }
+  .wobble-card:nth-child(even) { border-radius: 8px 22px 10px 20px; }
+  .pencil-underline {
+    position: relative;
+    display: inline-block;
+  }
+  .pencil-underline::after {
+    content: '';
+    position: absolute;
+    left: -2%;
+    bottom: -4px;
+    width: 104%;
+    height: 6px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='6' viewBox='0 0 100 6'%3E%3Cpath d='M0 3 Q 10 0, 20 3 T 40 3 T 60 3 T 80 3 T 100 3' stroke='%23c9971f' stroke-width='2.5' fill='none'/%3E%3C/svg%3E") repeat-x;
+    background-size: 40px 6px;
+  }
+  .tag-pill { transform: rotate(-1.2deg); white-space: nowrap; }
+  .tag-pill:nth-child(even) { transform: rotate(1.2deg); }
+</style>
+</head>
+<body class="font-sans text-lead">
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useMemo } = React;
+
+// ---------- Category styling ----------
+const CATEGORY_STYLES = {
+  'Family':              { bg: 'bg-coral/25',    text: 'text-[#b85c3f]', dot: 'bg-coral' },
+  'Self-Care':           { bg: 'bg-lavender/25', text: 'text-[#6f56a3]', dot: 'bg-lavender' },
+  'Health':              { bg: 'bg-sage/25',     text: 'text-[#3f7a53]', dot: 'bg-sage' },
+  'Gym':                 { bg: 'bg-sky/20',      text: 'text-[#2f6aa3]', dot: 'bg-sky' },
+  'Focus & Logistics':   { bg: 'bg-amber/25',    text: 'text-[#a3721f]', dot: 'bg-amber' },
+};
+
+// ---------- Master activity table ----------
+// journeys: 'all' always included. Otherwise included if it matches the
+// selected day type ('office'/'wfh'/'weekend'), or if gym/childcare is true
+// and the activity is tagged 'gym'/'baby'.
+const MASTER_ACTIVITIES = [
+  { id: 'makebed', label: "Make bed", category: 'Self-Care', duration: 1, icon: '🛏️', journeys: ['all'] },
+  { id: 'toilet', label: "Use toilet", category: 'Health', duration: 3, icon: '🚽', journeys: ['all'] },
+  { id: 'teeth', label: "Brush teeth", category: 'Health', duration: 4, icon: '🪥', journeys: ['all'] },
+  { id: 'hotwater', label: "Drink hot water", category: 'Health', duration: 5, icon: '☕', journeys: ['all'] },
+  { id: 'packbag', label: "Pack bag", category: 'Focus & Logistics', duration: 7, icon: '🎒', journeys: ['office', 'gym', 'weekend'],
+    checklist: ['Gym kit', 'Laptop', 'Chargers', 'Food', 'Phone', 'Notebook', 'Medication'] },
+  { id: 'chooseclothes', label: "Choose today's clothes", category: 'Focus & Logistics', duration: 3, icon: '👕', journeys: ['office', 'wfh', 'weekend'] },
+  { id: 'choosegymclothes', label: "Choose gym clothes", category: 'Gym', duration: 3, icon: '🩳', journeys: ['gym'] },
+  { id: 'travelgym', label: "Travel to gym", category: 'Gym', duration: 5, icon: '🚶', journeys: ['gym'] },
+  { id: 'warmup', label: "Complete warm up", category: 'Gym', duration: 5, icon: '🤸', journeys: ['gym'] },
+  { id: 'workout', label: "Complete work out", category: 'Gym', duration: 35, icon: '🏋️', journeys: ['gym'] },
+  { id: 'cooldown', label: "Complete cool down", category: 'Gym', duration: 10, icon: '🧘', journeys: ['gym'] },
+  { id: 'showergym', label: "Shower and get ready (Gym)", category: 'Gym', duration: 15, icon: '🚿', journeys: ['gym'] },
+  { id: 'travelfromgym', label: "Travel from gym", category: 'Gym', duration: 15, icon: '🚗', journeys: ['gym'] },
+  { id: 'nappy', label: "Change baby nappy", category: 'Family', duration: 10, icon: '🍼', journeys: ['baby'] },
+  { id: 'babyclothes', label: "Change baby clothes", category: 'Family', duration: 10, icon: '👶', journeys: ['baby'],
+    checklist: ['Choose clothes', 'Change baby'] },
+  { id: 'feedbaby', label: "Feed baby", category: 'Family', duration: 10, icon: '🍼', journeys: ['baby'] },
+  { id: 'babyfood', label: "Prepare baby food", category: 'Family', duration: 10, icon: '🥣', journeys: ['baby'],
+    checklist: ['Make breakfast', 'Fill nuby', 'Get bottle', 'Get lunch', 'Prepare snacks', 'Fill water bottle'] },
+  { id: 'showerhome', label: "Shower (Home)", category: 'Self-Care', duration: 10, icon: '🚿', journeys: ['office', 'wfh', 'baby', 'weekend'] },
+  { id: 'dress', label: "Dress in clothes", category: 'Self-Care', duration: 5, icon: '👗', journeys: ['all'] },
+  { id: 'faceready', label: "Get face and body ready", category: 'Self-Care', duration: 10, icon: '💄', journeys: ['all'],
+    checklist: ['Cream', 'Make up', 'Jewelry', 'Watch', 'Perfume'] },
+  { id: 'breakfast', label: "Make and eat breakfast", category: 'Health', duration: 10, icon: '🍳', journeys: ['all'] },
+  { id: 'tablets', label: "Take tablets", category: 'Health', duration: 1, icon: '💊', journeys: ['all'] },
+  { id: 'nurserybag', label: "Pack baby nursery bag", category: 'Family', duration: 3, icon: '🎒', journeys: ['baby'],
+    checklist: ['Spare clothes', 'Nappies', 'Wipes'] },
+  { id: 'pram', label: "Prepare pram", category: 'Family', duration: 5, icon: '🚼', journeys: ['weekend'],
+    checklist: ['Raincover', 'Carrier', 'Bag', 'Wipes', 'Nappies', 'Milk', 'Breakfast', 'Lunch', 'Snacks'] },
+  { id: 'readytoleave', label: "Get ready to leave", category: 'Focus & Logistics', duration: 5, icon: '🔑', journeys: ['all'],
+    checklist: ['Shoes', 'Keys', 'Phone', 'Headphones', 'Access card', 'Booty band'] },
+  { id: 'dropbaby', label: "Drop baby off", category: 'Family', duration: 15, icon: '🚸', journeys: ['baby'] },
+  { id: 'returnnursery', label: "Return home from nursery", category: 'Family', duration: 10, icon: '🏠', journeys: ['baby'] },
+  { id: 'commute', label: "Commute to work", category: 'Focus & Logistics', duration: 45, icon: '🚆', journeys: ['office'] },
+  { id: 'coffeebreak', label: "Take coffee break", category: 'Focus & Logistics', duration: 10, icon: '☕', journeys: ['office', 'wfh'] },
+  { id: 'finalise', label: "Finalise today's activities", category: 'Focus & Logistics', duration: 10, icon: '📋', journeys: ['office', 'wfh', 'weekend'] },
+];
+
+function activityMatches(a, prefs) {
+  if (a.journeys.includes('all')) return true;
+  if (a.journeys.includes(prefs.dayType)) return true;
+  if (prefs.gym && a.journeys.includes('gym')) return true;
+  if (prefs.childcare && a.journeys.includes('baby')) return true;
+  return false;
+}
+function buildRoutine(prefs) {
+  return MASTER_ACTIVITIES.filter(a => activityMatches(a, prefs)).map(a => ({ ...a, status: 'pending' }));
+}
+
+function fmtDuration(mins) {
+  const h = Math.floor(mins / 60), m = mins % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+function fmtClock(date) {
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+// ---------- Storage helpers ----------
+async function loadPrefs() {
+  try { const r = await window.storage.get('onboarding-prefs'); return r ? JSON.parse(r.value) : null; } catch (e) { return null; }
+}
+async function savePrefs(prefs) {
+  try { await window.storage.set('onboarding-prefs', JSON.stringify(prefs)); } catch (e) {}
+}
+function todayKey() { return 'routine-' + new Date().toISOString().slice(0, 10); }
+async function loadTodayRoutine() {
+  try { const r = await window.storage.get(todayKey()); return r ? JSON.parse(r.value) : null; } catch (e) { return null; }
+}
+async function saveTodayRoutine(data) {
+  try { await window.storage.set(todayKey(), JSON.stringify(data)); } catch (e) {}
+}
+
+// ---------- Small UI bits ----------
+function GoldTitle() {
+  return <h1 className="font-hand text-4xl sm:text-5xl text-gold pencil-underline">Soni-schedule-a</h1>;
+}
+
+function OptionCard({ selected, onClick, title, subtitle }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`wobble-card w-full text-left p-5 border-2 transition-all ${
+        selected ? 'border-sky bg-sky/10' : 'border-transparent bg-white hover:border-sky/40'
+      }`}
+    >
+      <div className="font-semibold text-lg">{title}</div>
+      {subtitle && <div className="text-sm text-lead/60 mt-1">{subtitle}</div>}
+    </button>
+  );
+}
+
+function CategoryTag({ category }) {
+  const s = CATEGORY_STYLES[category];
+  return (
+    <span className={`tag-pill inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${s.bg} ${s.text}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${s.dot} flex-shrink-0`}></span>
+      {category}
+    </span>
+  );
+}
+
+function ActivityIcon({ icon, category }) {
+  const s = CATEGORY_STYLES[category];
+  return (
+    <span className={`w-10 h-10 rounded-full flex items-center justify-center text-lg flex-shrink-0 ${s.bg}`}>
+      {icon}
+    </span>
+  );
+}
+
+function JourneyBadge({ prefs }) {
+  const dayIcon = { office: '🏢', wfh: '🏠', weekend: '🌤️' }[prefs.dayType];
+  const dayLabel = { office: 'Office Commute', wfh: 'WFH', weekend: 'Weekend' }[prefs.dayType];
+  let label = dayLabel + (prefs.gym ? ' + Gym' : ' (No Gym)');
+  if (prefs.childcare) label += ' + Baby Duties';
+  return (
+    <span className="inline-flex items-center gap-2 bg-amber/25 text-[#a3721f] font-bold px-4 py-2 rounded-full text-sm">
+      <span>{dayIcon}</span>{label} Track
+    </span>
+  );
+}
+
+// ---------- Onboarding ----------
+function Onboarding({ onComplete, initial }) {
+  const [step, setStep] = useState(0);
+  const [prefs, setPrefs] = useState(initial || { dayType: null, gym: null, childcare: null });
+
+  const steps = [
+    {
+      title: "What kind of day is it?",
+      render: () => (
+        <div className="space-y-3">
+          <OptionCard selected={prefs.dayType === 'office'} onClick={() => setPrefs({ ...prefs, dayType: 'office' })} title="Office commute" subtitle="Heading into the office" />
+          <OptionCard selected={prefs.dayType === 'wfh'} onClick={() => setPrefs({ ...prefs, dayType: 'wfh' })} title="Working from home" subtitle="Remote day" />
+          <OptionCard selected={prefs.dayType === 'weekend'} onClick={() => setPrefs({ ...prefs, dayType: 'weekend' })} title="Weekend" subtitle="No commute logic" />
+        </div>
+      ),
+      valid: () => !!prefs.dayType,
+    },
+    {
+      title: "Is there a gym session today?",
+      render: () => (
+        <div className="space-y-3">
+          <OptionCard selected={prefs.gym === true} onClick={() => setPrefs({ ...prefs, gym: true })} title="Yes, fit in a workout" />
+          <OptionCard selected={prefs.gym === false} onClick={() => setPrefs({ ...prefs, gym: false })} title="No gym today" />
+        </div>
+      ),
+      valid: () => prefs.gym !== null,
+    },
+    {
+      title: "Are you on baby duty this morning?",
+      render: () => (
+        <div className="space-y-3">
+          <OptionCard selected={prefs.childcare === true} onClick={() => setPrefs({ ...prefs, childcare: true })} title="Yes, primary responsibility" />
+          <OptionCard selected={prefs.childcare === false} onClick={() => setPrefs({ ...prefs, childcare: false })} title="Not today" />
+        </div>
+      ),
+      valid: () => prefs.childcare !== null,
+    },
+  ];
+
+  const s = steps[step];
+
+  return (
+    <div className="max-w-md mx-auto px-5 pt-14 pb-10">
+      <GoldTitle />
+      <p className="text-lead/60 mt-3 mb-8">Let's build today's morning routine.</p>
+
+      <div className="flex gap-1.5 mb-8">
+        {steps.map((_, i) => (
+          <div key={i} className={`h-1.5 flex-1 rounded-full ${i <= step ? 'bg-sky' : 'bg-lead/10'}`}></div>
+        ))}
+      </div>
+
+      <h2 className="text-xl font-bold mb-5">{s.title}</h2>
+      {s.render()}
+
+      <div className="flex gap-3 mt-8">
+        {step > 0 && (
+          <button onClick={() => setStep(step - 1)} className="px-5 py-3 rounded-full font-semibold text-lead/60 hover:text-lead">
+            Back
+          </button>
+        )}
+        <button
+          disabled={!s.valid()}
+          onClick={() => {
+            if (step < steps.length - 1) setStep(step + 1);
+            else onComplete(prefs);
+          }}
+          className={`flex-1 py-3 rounded-full font-semibold text-white transition-colors ${
+            s.valid() ? 'bg-sky hover:bg-[#4a89c2]' : 'bg-lead/15 cursor-not-allowed'
+          }`}
+        >
+          {step < steps.length - 1 ? 'Next' : 'Preview my routine'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Summary ----------
+function Summary({ prefs, routine, onContinue, onEdit, onRestart }) {
+  const total = routine.reduce((s, a) => s + a.duration, 0);
+  const finish = new Date(Date.now() + total * 60000);
+
+  return (
+    <div className="max-w-md mx-auto px-5 pt-14 pb-10">
+      <GoldTitle />
+
+      <div className="wobble-card bg-white mt-6 mb-8 p-5 text-center">
+        <div className="text-2xl font-extrabold">{fmtDuration(total)} • Finishes at {fmtClock(finish)}</div>
+        <div className="mt-3 flex justify-center"><JourneyBadge prefs={prefs} /></div>
+      </div>
+
+      <div className="space-y-2.5 mb-8">
+        {routine.map(a => (
+          <div key={a.id} className="wobble-card bg-white p-3.5 flex items-center gap-3">
+            <ActivityIcon icon={a.icon} category={a.category} />
+            <div className="flex-1 min-w-0">
+              <div className="font-medium truncate">{a.label}</div>
+              <div className="mt-1"><CategoryTag category={a.category} /></div>
+            </div>
+            <span className="text-xs text-lead/50 flex-shrink-0">{fmtDuration(a.duration)}</span>
+          </div>
+        ))}
+      </div>
+
+      <button onClick={onContinue} className="w-full py-3 rounded-full font-semibold text-white bg-sky hover:bg-[#4a89c2] mb-3">
+        Continue
+      </button>
+      <div className="flex gap-3 justify-center">
+        <button onClick={onEdit} className="px-5 py-2 rounded-full font-semibold text-lead/60 hover:text-lead">Edit</button>
+        <button onClick={onRestart} className="px-5 py-2 rounded-full font-semibold text-lead/60 hover:text-lead">Restart</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Edit ----------
+function EditRoutine({ routine, onSave, onCancel }) {
+  const [items, setItems] = useState(routine);
+  const total = items.reduce((s, a) => s + a.duration, 0);
+  const finish = new Date(Date.now() + total * 60000);
+
+  const move = (idx, dir) => {
+    const next = [...items];
+    const j = idx + dir;
+    if (j < 0 || j >= next.length) return;
+    [next[idx], next[j]] = [next[j], next[idx]];
+    setItems(next);
+  };
+  const remove = (id) => setItems(items.filter(a => a.id !== id));
+
+  return (
+    <div className="max-w-md mx-auto px-5 pt-14 pb-10">
+      <GoldTitle />
+      <h2 className="text-xl font-bold mt-6 mb-1">Edit routine</h2>
+      <p className="text-lead/60 mb-6">{fmtDuration(total)} • Finishes at {fmtClock(finish)}</p>
+
+      <div className="space-y-2.5 mb-8">
+        {items.map((a, idx) => (
+          <div key={a.id} className="wobble-card bg-white p-3.5 flex items-center gap-3">
+            <ActivityIcon icon={a.icon} category={a.category} />
+            <div className="flex-1 min-w-0">
+              <div className="font-medium truncate">{a.label}</div>
+              <div className="mt-1"><CategoryTag category={a.category} /></div>
+            </div>
+            <span className="text-xs text-lead/50 flex-shrink-0">{fmtDuration(a.duration)}</span>
+            <div className="flex flex-col flex-shrink-0">
+              <button onClick={() => move(idx, -1)} className="text-lead/30 hover:text-lead text-xs leading-none py-0.5">▲</button>
+              <button onClick={() => move(idx, 1)} className="text-lead/30 hover:text-lead text-xs leading-none py-0.5">▼</button>
+            </div>
+            <button onClick={() => remove(a.id)} className="text-lead/30 hover:text-coral flex-shrink-0 ml-1">✕</button>
+          </div>
+        ))}
+        {items.length === 0 && <p className="text-center text-lead/40 py-6">No activities left — add some back by cancelling.</p>}
+      </div>
+
+      <div className="flex gap-3">
+        <button onClick={onCancel} className="flex-1 py-3 rounded-full font-semibold text-lead/60 border-2 border-lead/15">Cancel</button>
+        <button onClick={() => onSave(items)} className="flex-1 py-3 rounded-full font-semibold text-white bg-sky hover:bg-[#4a89c2]">Save</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Execution (one activity card at a time) ----------
+function Execution({ routine, setRoutine, currentIndex, setCurrentIndex, startTime, plannedFinish, onDone }) {
+  const [now, setNow] = useState(new Date());
+  const [checked, setChecked] = useState({});
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => { setChecked({}); }, [currentIndex]);
+
+  const current = routine[currentIndex];
+  const remainingMins = routine.slice(currentIndex).reduce((s, a) => s + a.duration, 0);
+  const liveBasis = now > startTime ? now : startTime;
+  const projectedFinish = new Date(liveBasis.getTime() + remainingMins * 60000);
+  const deltaMins = Math.round((projectedFinish.getTime() - plannedFinish.getTime()) / 60000);
+  const isLate = deltaMins > 1;
+  const isEarly = deltaMins < -1;
+
+  const advance = (status) => {
+    const next = [...routine];
+    next[currentIndex] = { ...next[currentIndex], status };
+    setRoutine(next);
+    if (currentIndex + 1 >= next.length) onDone(next);
+    else setCurrentIndex(currentIndex + 1);
+  };
+  const goBack = () => {
+    if (currentIndex === 0) return;
+    const next = [...routine];
+    next[currentIndex - 1] = { ...next[currentIndex - 1], status: 'pending' };
+    setRoutine(next);
+    setCurrentIndex(currentIndex - 1);
+  };
+
+  if (!current) return null;
+
+  return (
+    <div className="max-w-md mx-auto px-5 pt-8 pb-10">
+      <div className="flex items-center justify-between mb-4">
+        <button onClick={goBack} disabled={currentIndex === 0} className={`text-sm font-semibold ${currentIndex === 0 ? 'text-lead/20' : 'text-lead/60 hover:text-lead'}`}>
+          ← Back
+        </button>
+        <span className="text-sm font-semibold text-lead/40">Activity {currentIndex + 1} of {routine.length}</span>
+      </div>
+
+      <div className="wobble-card bg-white p-4 mb-2 flex items-center justify-between">
+        <div>
+          <div className="text-xs uppercase tracking-wide text-lead/40 font-semibold">Remaining</div>
+          <div className="text-xl font-extrabold">{fmtDuration(remainingMins)}</div>
+        </div>
+        <div className="text-right">
+          <div className="text-xs uppercase tracking-wide text-lead/40 font-semibold">Finishes at</div>
+          <div className={`text-xl font-extrabold ${isLate ? 'text-[#c2664a]' : isEarly ? 'text-[#3f7a53]' : 'text-sky'}`}>
+            {fmtClock(projectedFinish)}
+          </div>
+        </div>
+      </div>
+      <div className="text-center mb-6">
+        {isLate && <span className="text-sm font-semibold text-[#c2664a]">+{deltaMins}m behind plan</span>}
+        {isEarly && <span className="text-sm font-semibold text-[#3f7a53]">{Math.abs(deltaMins)}m ahead of plan</span>}
+        {!isLate && !isEarly && <span className="text-sm font-semibold text-lead/40">On track</span>}
+      </div>
+
+      <div className="wobble-card bg-white p-6">
+        <div className="flex items-center gap-3 mb-1">
+          <ActivityIcon icon={current.icon} category={current.category} />
+          <h2 className="text-2xl font-extrabold flex-1 leading-tight">{current.label}</h2>
+        </div>
+        <div className="flex items-center gap-2 mb-5 ml-[52px]">
+          <span className="text-sm text-lead/50">⏱ {fmtDuration(current.duration)}</span>
+          <CategoryTag category={current.category} />
+        </div>
+
+        {current.checklist && (
+          <div className="mb-6">
+            <div className="text-xs uppercase tracking-wide text-lead/40 font-semibold mb-2">Action items</div>
+            <div className="space-y-2">
+              {current.checklist.map((item, i) => (
+                <label key={i} className="flex items-center gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!!checked[i]}
+                    onChange={() => setChecked({ ...checked, [i]: !checked[i] })}
+                    className="w-5 h-5 accent-sky"
+                  />
+                  <span className={checked[i] ? 'line-through text-lead/40' : ''}>{item}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <button onClick={() => advance('done')} className="w-full py-3 rounded-full font-semibold text-white bg-sky hover:bg-[#4a89c2] mb-3">
+          ✓ Mark as Completed
+        </button>
+        <button onClick={() => advance('skipped')} className="w-full text-center text-sm text-lead/40 hover:text-lead/70 font-semibold">
+          Skip for Today
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Completion ----------
+function Completion({ routine, startTime, plannedFinish, onRestart }) {
+  const actualMins = Math.round((Date.now() - startTime.getTime()) / 60000);
+  const plannedMins = Math.round((plannedFinish.getTime() - startTime.getTime()) / 60000);
+  const deltaMins = actualMins - plannedMins;
+  const doneCount = routine.filter(a => a.status === 'done').length;
+  const skippedCount = routine.filter(a => a.status === 'skipped').length;
+
+  return (
+    <div className="max-w-md mx-auto px-5 pt-20 pb-10 text-center">
+      <div className="text-6xl mb-4">🌤️</div>
+      <GoldTitle />
+      <p className="text-xl font-semibold mt-6">Routine complete!</p>
+      <p className="text-lead/60 mt-2">{doneCount} completed, {skippedCount} skipped, in {fmtDuration(Math.max(actualMins, 1))}.</p>
+      <p className={`mt-1 font-semibold ${deltaMins > 1 ? 'text-[#c2664a]' : deltaMins < -1 ? 'text-[#3f7a53]' : 'text-lead/40'}`}>
+        {deltaMins > 1 ? `${deltaMins}m behind plan` : deltaMins < -1 ? `${Math.abs(deltaMins)}m ahead of plan` : 'Right on plan'}
+      </p>
+      <button onClick={onRestart} className="mt-8 px-6 py-3 rounded-full font-semibold text-white bg-sky hover:bg-[#4a89c2]">
+        Plan tomorrow
+      </button>
+    </div>
+  );
+}
+
+// ---------- App shell ----------
+function App() {
+  const [screen, setScreen] = useState('loading'); // loading | onboarding | summary | edit | execution | completion
+  const [prefs, setPrefs] = useState(null);
+  const [routine, setRoutine] = useState([]);       // planning-stage list (summary/edit)
+  const [execRoutine, setExecRoutine] = useState([]); // execution-stage list with statuses
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [startTime, setStartTime] = useState(new Date());
+  const [plannedFinish, setPlannedFinish] = useState(new Date());
+
+  useEffect(() => {
+    (async () => {
+      const saved = await loadTodayRoutine();
+      if (saved && saved.execRoutine?.length && saved.currentIndex < saved.execRoutine.length) {
+        setPrefs(saved.prefs);
+        setExecRoutine(saved.execRoutine);
+        setCurrentIndex(saved.currentIndex);
+        setStartTime(new Date(saved.startTime));
+        setPlannedFinish(new Date(saved.plannedFinish));
+        setScreen('execution');
+      } else {
+        const savedPrefs = await loadPrefs();
+        setPrefs(savedPrefs);
+        setScreen('onboarding');
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'execution' && execRoutine.length) {
+      saveTodayRoutine({ prefs, execRoutine, currentIndex, startTime: startTime.toISOString(), plannedFinish: plannedFinish.toISOString() });
+    }
+  }, [execRoutine, currentIndex, startTime, screen]);
+
+  if (screen === 'loading') {
+    return <div className="max-w-md mx-auto px-5 pt-24 text-center text-lead/40">Loading…</div>;
+  }
+
+  if (screen === 'onboarding') {
+    return (
+      <Onboarding
+        initial={prefs}
+        onComplete={(p) => { setPrefs(p); savePrefs(p); setRoutine(buildRoutine(p)); setScreen('summary'); }}
+      />
+    );
+  }
+
+  if (screen === 'summary') {
+    return (
+      <Summary
+        prefs={prefs}
+        routine={routine}
+        onContinue={() => {
+          const execR = routine.map(a => ({ ...a, status: 'pending' }));
+          const total = execR.reduce((s, a) => s + a.duration, 0);
+          const now = new Date();
+          setExecRoutine(execR);
+          setCurrentIndex(0);
+          setStartTime(now);
+          setPlannedFinish(new Date(now.getTime() + total * 60000));
+          setScreen('execution');
+        }}
+        onEdit={() => setScreen('edit')}
+        onRestart={() => setScreen('onboarding')}
+      />
+    );
+  }
+
+  if (screen === 'edit') {
+    return (
+      <EditRoutine
+        routine={routine}
+        onSave={(items) => { setRoutine(items); setScreen('summary'); }}
+        onCancel={() => setScreen('summary')}
+      />
+    );
+  }
+
+  if (screen === 'execution') {
+    return (
+      <Execution
+        routine={execRoutine}
+        setRoutine={setExecRoutine}
+        currentIndex={currentIndex}
+        setCurrentIndex={setCurrentIndex}
+        startTime={startTime}
+        plannedFinish={plannedFinish}
+        onDone={(finalRoutine) => { setExecRoutine(finalRoutine); setScreen('completion'); }}
+      />
+    );
+  }
+
+  if (screen === 'completion') {
+    return (
+      <Completion
+        routine={execRoutine}
+        startTime={startTime}
+        plannedFinish={plannedFinish}
+        onRestart={async () => {
+          try { await window.storage.delete(todayKey()); } catch (e) {}
+          setExecRoutine([]);
+          setCurrentIndex(0);
+          setScreen('onboarding');
+        }}
+      />
+    );
+  }
+
+  return null;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
